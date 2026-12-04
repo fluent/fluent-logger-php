@@ -387,7 +387,14 @@ class FluentLogger implements LoggerInterface
      */
     protected function postImpl(Entity $entity)
     {
-        $buffer = $packed = $this->packer->pack($entity);
+        try {
+            $buffer = $packed = $this->packer->pack($entity);
+        } catch (\Exception $e) {
+            $this->processError($entity, "could not pack entity: " . $e->getMessage());
+
+            return false;
+        }
+
         $length = strlen($packed);
         $retry  = $written = 0;
 
