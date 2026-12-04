@@ -405,16 +405,17 @@ class FluentLogger implements LoggerInterface
             while ($written < $length) {
                 $nwrite = $this->write($buffer);
 
-                if ($nwrite === false) {
-                    // could not write messages to the socket.
-                    // e.g) Resource temporarily unavailable
-                    throw new \Exception("could not write message");
-                } else if ($nwrite === "") {
+                if ($nwrite === "") {
                     // sometimes fwrite returns null string.
                     // probably connection aborted.
                     throw new \Exception("connection aborted");
-                } else if ($nwrite === 0) {
+                } else if ($nwrite === false || $nwrite === 0) {
+                    // could not write messages to the socket.
+                    // e.g) Broken pipe or Resource temporarily unavailable
+                    // PHP 7.4 and later return false here, older versions return 0.
                     if (!$this->getOption("retry_socket", true)) {
+                        // the socket may be dead or hold part of the record
+                        $this->close();
                         $this->processError($entity, "could not send entities");
 
                         return false;
@@ -426,10 +427,14 @@ class FluentLogger implements LoggerInterface
 
                     $errors = error_get_last();
                     if ($errors) {
-                        if (isset($errors['message']) && strpos($errors['message'], 'errno=32 ') !== false) {
-                            /* breaking pipes: we have to close socket manually */
+                        if (isset($errors['message']) && (strpos($errors['message'], 'errno=32 ') !== false
+                            || strpos($errors['message'], 'errno=104 ') !== false)) {
+                            /* breaking pipes or connection reset: we have to close socket manually */
                             $this->close();
                             $this->reconnect();
+                            // the new connection needs the whole record
+                            $written = 0;
+                            $buffer  = $packed;
                         } else if (isset($errors['message']) && strpos($errors['message'], 'errno=11 ') !== false) {
                             // we can ignore EAGAIN message. just retry.
                         } else {
