@@ -32,6 +32,37 @@ class JsonPacker implements PackerInterface
      */
     public function pack(Entity $entity)
     {
-        return json_encode(array($entity->getTag(), $entity->getTime(), $entity->getData()));
+        $data = $entity->getData();
+        if (is_array($data) && $this->isList($data)) {
+            // json_encode() writes an empty or sequential array as a JSON array.
+            // Fluentd needs the record to be a map.
+            $data = (object) $data;
+        }
+
+        return json_encode(array($entity->getTag(), $entity->getTime(), $data));
+    }
+
+    /**
+     * check whether json_encode() would write the array as a JSON array.
+     * only those are cast. casting other arrays can lose keys like "" on PHP 5.
+     *
+     * @param array $data
+     * @return bool true if the keys are 0, 1, 2 and so on
+     */
+    private function isList(array $data)
+    {
+        if ($data && !array_key_exists(0, $data)) {
+            // most records have string keys. PHP 5 would copy the array in foreach
+            return false;
+        }
+
+        $i = 0;
+        foreach ($data as $key => $value) {
+            if ($key !== $i++) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

@@ -17,6 +17,31 @@ class JsonPackerTest extends \PHPUnit_Framework_TestCase
         $this->expected_data = array("abc" => "def");
     }
 
+    /**
+     * @dataProvider providesRecords
+     */
+    public function testPackWritesTheRecordAsAMap($data, $expected)
+    {
+        $entity = new Entity(self::TAG, $data, self::EXPECTED_TIME);
+
+        $packer = new JsonPacker();
+        $this->assertSame('["debug.test",123456789,' . $expected . ']', $packer->pack($entity));
+    }
+
+    public function providesRecords()
+    {
+        return array(
+            array(array(), '{}'),
+            array(array("first", "second"), '{"0":"first","1":"second"}'),
+            array(array(1 => "first"), '{"1":"first"}'),
+            array(array(0 => "first", 2 => "second"), '{"0":"first","2":"second"}'),
+            array(array(1 => "second", 0 => "first"), '{"1":"second","0":"first"}'),
+            array(array("first", "" => "def"), '{"0":"first","":"def"}'),
+            array(array("abc" => array(1, 2)), '{"abc":[1,2]}'),
+            array(array("abc" => array()), '{"abc":[]}'),
+        );
+    }
+
     public function testPack()
     {
         $entity = new Entity(self::TAG, $this->expected_data, self::EXPECTED_TIME);
