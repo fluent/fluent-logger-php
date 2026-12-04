@@ -56,4 +56,29 @@ class JsonPackerTest extends \PHPUnit_Framework_TestCase
     {
         $this->assertEquals($result['2'], $this->expected_data);
     }
+
+    /**
+     * @dataProvider providesUnencodableData
+     */
+    public function testPackThrowsWhenDataCannotBeEncoded($data, $message)
+    {
+        $entity = new Entity(self::TAG, $data, self::EXPECTED_TIME);
+
+        $packer = new JsonPacker();
+        try {
+            $packer->pack($entity);
+            $this->fail("pack doesn't throw UnexpectedValueException");
+        } catch (\UnexpectedValueException $e) {
+            $this->assertContains($message, $e->getMessage());
+        }
+    }
+
+    public function providesUnencodableData()
+    {
+        return array(
+            array(array("abc" => "\xB1\x31"), "Malformed UTF-8 characters"),
+            array(array("abc" => NAN), "Inf and NaN cannot be JSON encoded"),
+            array(array("abc" => INF), "Inf and NaN cannot be JSON encoded"),
+        );
+    }
 }

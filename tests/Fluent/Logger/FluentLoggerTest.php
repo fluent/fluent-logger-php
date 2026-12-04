@@ -159,6 +159,41 @@ class FluentLoggerTest extends \PHPUnit_Framework_TestCase
         $this->assertInstanceOf("Fluent\\Logger\\PackerInterface", $logger->getPacker(), "testGetPacker returns unexpected packer");
     }
 
+    /**
+     * Post will return false and report the error when the entity can't be packed
+     */
+    public function testPostWillReturnFalseWhenPackingFails()
+    {
+        $socket = fopen("php://memory", "a+");
+        $logger = FluentLogger::open("localhost");
+        $this->setSocket($logger, $socket);
+        $errors = array();
+        $logger->registerErrorHandler(function ($logger, $entity, $error) use (&$errors) {
+            $errors[] = $error;
+        });
+
+        $this->assertFalse($logger->post(self::TAG, array("foo" => "\xB1\x31")), "Post method returned boolean");
+        $this->assertCount(1, $errors);
+        $this->assertStringStartsWith("could not pack entity: Malformed UTF-8 characters", $errors[0]);
+        $this->assertSame("", stream_get_contents($socket, -1, 0), "nothing was written to the socket");
+    }
+
+    /**
+     * Post will report an exception from a custom packer without connecting
+     */
+    public function testPostWillReturnFalseWhenCustomPackerThrows()
+    {
+        /* the port is invalid. connecting would report a connection error instead */
+        $logger = new FluentLogger("localhost", 119223, array(), new ThrowingPacker());
+        $errors = array();
+        $logger->registerErrorHandler(function ($logger, $entity, $error) use (&$errors) {
+            $errors[] = $error;
+        });
+
+        $this->assertFalse($logger->post(self::TAG, array("foo" => "bar")), "Post method returned boolean");
+        $this->assertSame(array("could not pack entity: custom packer failed"), $errors);
+    }
+
     public function testClearInstances()
     {
         $prop = new \ReflectionProperty("\Fluent\Logger\FluentLogger", "instances");
@@ -245,5 +280,13 @@ class FluentLoggerTest extends \PHPUnit_Framework_TestCase
         $prop->setAccessible(true);
         $prop->setValue($logger, $fp);
         $method->invoke($logger);
+    }
+}
+
+class ThrowingPacker implements \Fluent\Logger\PackerInterface
+{
+    public function pack(\Fluent\Logger\Entity $entity)
+    {
+        throw new \RuntimeException("custom packer failed");
     }
 }

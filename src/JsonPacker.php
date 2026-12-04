@@ -29,9 +29,16 @@ class JsonPacker implements PackerInterface
      *
      * @param Entity $entity
      * @return string
+     * @throws \UnexpectedValueException if the entity can't be encoded as JSON
      */
     public function pack(Entity $entity)
     {
-        return json_encode(array($entity->getTag(), $entity->getTime(), $entity->getData()));
+        $packed = json_encode(array($entity->getTag(), $entity->getTime(), $entity->getData()));
+        if ($packed === false) {
+            // e.g. invalid UTF-8, NAN, INF or too deep data
+            throw new \UnexpectedValueException(json_last_error_msg());
+        }
+
+        return $packed;
     }
 }
