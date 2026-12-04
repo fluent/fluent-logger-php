@@ -95,6 +95,74 @@ class FluentLoggerTest extends \PHPUnit_Framework_TestCase
         $this->assertFalse($logger->post(self::TAG, array("foo" => "bar")), "Post method returned boolean");
     }
 
+    /**
+     * Post will retry when write returns false, as fwrite does on PHP 7.4 and later
+     */
+    public function testPostWillRetryWhenWriteReturnsFalse()
+    {
+        $logger = $this->getMock("Fluent\Logger\FluentLogger", array("write"), array("localhost"));
+        $calls  = 0;
+        $logger->expects($this->exactly(2))->method("write")->will($this->returnCallback(function ($buffer) use (&$calls) {
+            $calls++;
+            if ($calls === 1) {
+                @trigger_error("fwrite(): send of 10 bytes failed with errno=11 Resource temporarily unavailable", E_USER_NOTICE);
+
+                return false;
+            }
+
+            return strlen($buffer);
+        }));
+        $this->setSocket($logger, fopen("php://memory", "a+"));
+
+        $this->assertTrue($logger->post(self::TAG, array("foo" => "bar")), "Post method retried the write");
+    }
+
+    /**
+     * After a broken pipe the whole record is written to the new connection
+     */
+    public function testPostWillWriteTheWholeRecordAfterBrokenPipe()
+    {
+        $logger  = $this->getMock("Fluent\Logger\FluentLogger", array("write", "reconnect"), array("localhost"));
+        $logger->expects($this->exactly(2))->method("reconnect");
+        $buffers = array();
+        $logger->expects($this->exactly(3))->method("write")->will($this->returnCallback(function ($buffer) use (&$buffers) {
+            $buffers[] = $buffer;
+            if (count($buffers) === 1) {
+                return 5;
+            }
+            if (count($buffers) === 2) {
+                @trigger_error("fwrite(): send of 10 bytes failed with errno=32 Broken pipe", E_USER_NOTICE);
+
+                return false;
+            }
+
+            return strlen($buffer);
+        }));
+        $this->setSocket($logger, fopen("php://memory", "a+"));
+
+        $this->assertTrue($logger->post(self::TAG, array("foo" => "bar")), "Post method reconnected");
+        $this->assertSame(substr($buffers[0], 5), $buffers[1], "the rest of the record went to the old connection");
+        $this->assertSame($buffers[0], $buffers[2], "the whole record went to the new connection");
+    }
+
+    /**
+     * With retry_socket disabled a failed write closes the socket
+     */
+    public function testPostWillCloseTheSocketWhenRetryIsDisabled()
+    {
+        $logger = $this->getMock(
+            "Fluent\Logger\FluentLogger",
+            array("write"),
+            array("localhost", FluentLogger::DEFAULT_LISTEN_PORT, array("retry_socket" => false))
+        );
+        $logger->expects($this->once())->method("write")->will($this->returnValue(0));
+        $socket = fopen("php://memory", "a+");
+        $this->setSocket($logger, $socket);
+
+        $this->assertFalse($logger->post(self::TAG, array("foo" => "bar")), "Post method returned boolean");
+        $this->assertFalse(is_resource($socket), "the socket was closed");
+    }
+
     private function setSocket($logger, $socket)
     {
         $reflection = new \ReflectionProperty("Fluent\Logger\FluentLogger", "socket");
