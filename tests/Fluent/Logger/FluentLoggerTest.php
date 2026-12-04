@@ -222,6 +222,35 @@ class FluentLoggerTest extends \PHPUnit_Framework_TestCase
         }
     }
 
+    public function testConnectKeepsTheFractionOfTheSocketTimeout()
+    {
+        $server = stream_socket_server("tcp://127.0.0.1:0", $errno, $errstr);
+        if (!$server) {
+            $this->markTestSkipped("could not listen on 127.0.0.1: " . $errstr);
+        }
+        $name   = stream_socket_get_name($server, false);
+        $port   = (int) substr($name, strrpos($name, ":") + 1);
+
+        $logger = new FluentLogger("127.0.0.1", $port, array("socket_timeout" => 0.5));
+        $method = new \ReflectionMethod($logger, "connect");
+        $method->setAccessible(true);
+        $method->invoke($logger);
+        $prop = new \ReflectionProperty($logger, "socket");
+        $prop->setAccessible(true);
+        $socket = $prop->getValue($logger);
+
+        /* the server never sends anything. so the read waits for the timeout */
+        $start   = microtime(true);
+        fread($socket, 1);
+        $elapsed = microtime(true) - $start;
+        $meta    = stream_get_meta_data($socket);
+        fclose($socket);
+        fclose($server);
+
+        $this->assertTrue($meta["timed_out"], "read didn't time out");
+        $this->assertGreaterThan(0.3, $elapsed, "0.5 second timeout was cut to 0");
+    }
+
     public function testGetOption()
     {
         $logger = new FluentLogger("localhost", 119223);

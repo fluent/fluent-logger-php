@@ -335,8 +335,10 @@ class FluentLogger implements LoggerInterface
             throw new \Exception($message);
         }
 
-        // set read / write timeout.
-        stream_set_timeout($socket, $this->getOption("socket_timeout", self::SOCKET_TIMEOUT));
+        // set read / write timeout. stream_set_timeout() takes the fraction of a second separately
+        $timeout = $this->getOption("socket_timeout", self::SOCKET_TIMEOUT);
+        $seconds = (int) $timeout;
+        stream_set_timeout($socket, $seconds, (int) round(($timeout - $seconds) * 1000000));
         $this->socket = $socket;
     }
 
